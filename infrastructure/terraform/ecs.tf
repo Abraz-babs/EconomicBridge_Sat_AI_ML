@@ -50,7 +50,7 @@ resource "aws_ecs_cluster_capacity_providers" "main" {
 locals {
   # Connection strings reused across services that need them.
   database_url = "postgresql+asyncpg://${aws_db_instance.main.username}:${random_password.rds.result}@${aws_db_instance.main.endpoint}/${aws_db_instance.main.db_name}"
-  redis_url    = "rediss://${aws_elasticache_replication_group.main.primary_endpoint_address}:6379/0"
+  redis_url    = var.enable_redis ? "rediss://${aws_elasticache_replication_group.main[0].primary_endpoint_address}:6379/0" : ""
 
   # Public dashboard origin used to build invite/activation links. Defaults to
   # the ALB DNS over HTTPS; override with var.public_app_url once a custom
@@ -125,7 +125,7 @@ locals {
       ],
       # DATABASE_URL is NOT here: it embeds the RDS password and now arrives via
       # Secrets Manager (see service_secrets below / secrets.tf).
-      v.needs_redis ? [{ name = "REDIS_URL", value = local.redis_url }] : [],
+      v.needs_redis && var.enable_redis ? [{ name = "REDIS_URL", value = local.redis_url }] : [],
       # ALB path prefix the app must strip itself (see UrlPrefixStripMiddleware).
       lookup(v, "url_prefix", "") != "" ? [{ name = "URL_PREFIX", value = v.url_prefix }] : [],
       k == "api" ? local.api_extra_env : [],
@@ -240,7 +240,21 @@ resource "aws_ecs_service" "service" {
   task_definition = aws_ecs_task_definition.service[each.key].arn
   # Parked services start at 0 tasks (cost saving); bring up manually for a demo.
   desired_count = contains(var.parked_services, each.key) ? 0 : var.ecs_min_count
-  launch_type   = "FARGATE"
+
+  # Background services in var.spot_services run on FARGATE_SPOT (~70% cheaper);
+  # everything else on the on-demand FARGATE launch type. The two are mutually
+  # exclusive. Read var.spot_services before changing either: flipping a LIVE
+  # service here makes Terraform replace it — switch it with the CLI first.
+  launch_type = contains(var.spot_services, each.key) ? null : "FARGATE"
+
+  dynamic "capacity_provider_strategy" {
+    for_each = contains(var.spot_services, each.key) ? [1] : []
+    content {
+      capacity_provider = "FARGATE_SPOT"
+      weight            = 1
+      base              = 0
+    }
+  }
 
   network_configuration {
     # Budget mode (no NAT): run in public subnets with a public IP so tasks

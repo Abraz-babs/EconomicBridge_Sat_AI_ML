@@ -1,6 +1,8 @@
 # EconomicBridge — ElastiCache Redis (single shard, optional replica).
 #
-# Used by FastAPI for:
+# OFF unless var.enable_redis — no service reads REDIS_URL today (verified
+# 2026-11-27: no redis client in apps/, 0 keys in the staging cache). The
+# list below is what it was PLANNED for, not what it does:
 #   - JWT refresh token blacklist
 #   - Tenant config cache (5-minute TTL)
 #   - Celery broker (when ingestion service ships)
@@ -10,6 +12,8 @@
 # only in production (var.redis_num_cache_nodes >= 2 → automatic_failover_enabled).
 
 resource "aws_elasticache_subnet_group" "main" {
+  count = var.enable_redis ? 1 : 0
+
   name        = "${local.name_prefix}-redis-subnets"
   description = "Private subnets for ElastiCache Redis"
   subnet_ids  = aws_subnet.private[*].id
@@ -22,6 +26,8 @@ resource "aws_elasticache_subnet_group" "main" {
 # Redis 7 parameter group — defaults are fine but we want our own group
 # so future tuning doesn't require recreating the cluster.
 resource "aws_elasticache_parameter_group" "redis7" {
+  count = var.enable_redis ? 1 : 0
+
   name        = "${local.name_prefix}-redis7"
   family      = "redis7"
   description = "Redis 7 parameters for EconomicBridge"
@@ -32,6 +38,8 @@ resource "aws_elasticache_parameter_group" "redis7" {
 }
 
 resource "aws_elasticache_replication_group" "main" {
+  count = var.enable_redis ? 1 : 0
+
   replication_group_id = "${local.name_prefix}-redis"
   # ASCII only: ElastiCache rejects non-ASCII characters in descriptions.
   description = "EconomicBridge Redis - cache and pub/sub"
@@ -40,11 +48,11 @@ resource "aws_elasticache_replication_group" "main" {
   engine_version       = "7.1"
   node_type            = var.redis_node_type
   num_cache_clusters   = var.redis_num_cache_nodes
-  parameter_group_name = aws_elasticache_parameter_group.redis7.name
+  parameter_group_name = aws_elasticache_parameter_group.redis7[0].name
   port                 = 6379
 
-  subnet_group_name  = aws_elasticache_subnet_group.main.name
-  security_group_ids = [aws_security_group.redis.id]
+  subnet_group_name  = aws_elasticache_subnet_group.main[0].name
+  security_group_ids = [aws_security_group.redis[0].id]
 
   # Failover is automatic if we have >=2 nodes
   automatic_failover_enabled = var.redis_num_cache_nodes >= 2

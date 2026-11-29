@@ -135,6 +135,8 @@ resource "aws_cloudwatch_metric_alarm" "rds_storage_low" {
 # ─── Redis alarms ──────────────────────────────────────────────────────
 
 resource "aws_cloudwatch_metric_alarm" "redis_cpu_high" {
+  count = var.enable_redis ? 1 : 0
+
   alarm_name          = "${local.name_prefix}-redis-cpu-high"
   alarm_description   = "Redis CPU > 80%"
   comparison_operator = "GreaterThanThreshold"
@@ -149,7 +151,7 @@ resource "aws_cloudwatch_metric_alarm" "redis_cpu_high" {
   # e.g. <group>-001), not per replication group — the group dimension
   # never received data.
   dimensions = {
-    CacheClusterId = sort(tolist(aws_elasticache_replication_group.main.member_clusters))[0]
+    CacheClusterId = sort(tolist(aws_elasticache_replication_group.main[0].member_clusters))[0]
   }
 
   alarm_actions = [aws_sns_topic.alarms.arn]

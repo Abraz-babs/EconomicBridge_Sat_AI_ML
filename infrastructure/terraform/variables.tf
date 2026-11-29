@@ -66,6 +66,27 @@ variable "use_nat_gateway" {
   default     = true
 }
 
+variable "spot_services" {
+  description = <<-EOT
+    Services that run on FARGATE_SPOT (~70% cheaper than on-demand) instead of
+    the FARGATE launch type. AWS can reclaim a Spot task with two minutes'
+    notice; ECS then starts a replacement, so use this only for BACKGROUND
+    services that tolerate a short restart (ingestion, ml, notifications) —
+    never api or frontend, which serve the site. Empty = all on-demand.
+    NOTE: Terraform's AWS provider treats a launch_type <-> Spot change as a
+    service REPLACEMENT. To switch a live service without recreating it, run
+      aws ecs update-service --cluster <cluster> --service <svc>         --capacity-provider-strategy capacityProvider=FARGATE_SPOT,weight=1,base=0         --force-new-deployment
+    first, then plan — the plan should then show no change for that service.
+  EOT
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = length(setintersection(var.spot_services, ["api", "frontend"])) == 0
+    error_message = "api and frontend serve the live site and must stay on on-demand FARGATE."
+  }
+}
+
 variable "parked_services" {
   description = <<-EOT
     Services to "park" at 0 tasks to save cost (no autoscaling, desired_count
@@ -148,6 +169,18 @@ variable "redis_num_cache_nodes" {
   description = "Number of Redis replicas. 1 for staging, 2 for production."
   type        = number
   default     = 1
+}
+
+variable "enable_redis" {
+  description = <<-EOT
+    Provision ElastiCache Redis. OFF by default because NO service reads it:
+    the scheduler is in-process APScheduler, and Celery/caching are still only
+    "when Celery lands" comments. Staging ran an empty cache (0 keys for every
+    day measured) at ~$13/mo until it was removed on 2026-11-27. Turn this on
+    in the same change that adds code which actually uses REDIS_URL.
+  EOT
+  type        = bool
+  default     = false
 }
 
 # ─── ECS ───────────────────────────────────────────────────────────────

@@ -22,6 +22,44 @@ Burn: **~$215/mo → ~$173/mo**. Verified after apply: 0 NAT gateways, all 5
 services healthy (HTTP 200), `ml` running 1/1, data endpoints `success=true`.
 On ~$92 credits (after claiming the +$60) that is **~16 days**.
 
+## Lean mode (applied 2026-11-27 → live 2026-11-29)
+The Activate credits run out in early January 2027 and the account is PAID, so
+after that the card is charged. Lean mode cuts the bill from **~$190/mo to
+~$130/mo** with no visible change to the site.
+
+| Change | Where | Saving | Impact |
+|---|---|---|---|
+| ElastiCache Redis **removed**: no service reads `REDIS_URL` (no redis client anywhere in `apps/`; 0 keys in the cache on every day of the 35 days before removal) | `enable_redis = false` (variable default) | ~$13/mo | **none** |
+| `ingestion`, `ml`, `notifications` on **FARGATE_SPOT** | `spot_services` (tfvars) | ~$40–45/mo | AWS can reclaim a Spot task (2-min notice); ECS restarts it within ~1–2 min. A scheduled job running at that moment waits for its next slot, and the feed watchdog flags it. `api` + `frontend` stay on-demand (a validation enforces this) |
+| ECR keeps the last **5** builds per repo (was 20) | `ecr.tf` | ~$5/mo | none: task definitions pin `:latest`; old builds can be rebuilt from git |
+
+How it went in (the order matters):
+1. **Spot was switched with the CLI FIRST**, one service at a time
+   (`aws ecs update-service ... --capacity-provider-strategy capacityProvider=FARGATE_SPOT,weight=1,base=0 --force-new-deployment`).
+   AWS accepts this in place. The Terraform AWS provider does NOT: a
+   launch_type → capacity-provider change makes it **replace** the service,
+   which would also have brought `ml` back at 0 tasks (it is still in
+   `parked_services`). After the CLI switch, the plan showed no service change.
+2. `terraform apply`: 7 added, 0 changed, 12 destroyed (Redis + its subnet
+   group, parameter group, SG and CPU alarm; 5 ECR lifecycle policies rewritten;
+   new api/ingestion task-definition revisions without `REDIS_URL`).
+3. api → `:9` and ingestion → `:7` rolled with
+   `aws ecs update-service --task-definition <family>` (Terraform ignores
+   `task_definition`; the deploy workflow only force-redeploys the CURRENT revision).
+4. Verified: all 5 services healthy, every public page and health path 200,
+   overview data `success=true`, no errors in the logs, follow-up plan = no changes.
+
+**Next step if no revenue by 15 Jan 2027: Hibernate** (~$95/mo): park
+`ingestion`, `ml`, `notifications` at 0 tasks (`--desired-count 0`); the site,
+dashboard and login keep serving existing data. Daily feeds, forecasts, SMS and
+leaf diagnosis pause. Never let the card fail: suspension puts the records at risk.
+
+**Undo Lean:**
+- Back to on-demand: per service, `aws ecs update-service ... --capacity-provider-strategy '[]' --force-new-deployment`
+  (an empty list returns it to the launch type), then remove it from
+  `spot_services` and plan → no change.
+- Redis back: `enable_redis = true` (in the same change as code that uses it) and apply.
+
 ## Optional extra saving — park `ml` (reaches ~3 weeks)
 The dashboard reads predictions **from the database**, so parking `ml` keeps
 every page working; only running a **new** CropGuard leaf-prediction needs it

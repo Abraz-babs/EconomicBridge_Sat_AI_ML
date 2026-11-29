@@ -29,8 +29,10 @@ resource "aws_ecr_repository" "service" {
   }
 }
 
-# Lifecycle policy: keep the latest 20 images per repo, expire untagged
-# after 7 days. Stops the bill from drifting on stale layers.
+# Lifecycle policy: keep the latest 5 builds per repo, expire untagged after
+# 7 days. Was 20 until 2026-11-27 — ml images are ~6 GB each, so 20 builds of
+# ml alone were most of the ECR bill. Five is plenty: task definitions pin
+# :latest, and any older build can be rebuilt from its git commit.
 resource "aws_ecr_lifecycle_policy" "service" {
   for_each = aws_ecr_repository.service
 
@@ -40,12 +42,12 @@ resource "aws_ecr_lifecycle_policy" "service" {
     rules = [
       {
         rulePriority = 1
-        description  = "Keep last 20 tagged images"
+        description  = "Keep last 5 tagged images"
         selection = {
           tagStatus      = "tagged"
           tagPatternList = ["*"]
           countType      = "imageCountMoreThan"
-          countNumber    = 20
+          countNumber    = 5
         }
         action = { type = "expire" }
       },

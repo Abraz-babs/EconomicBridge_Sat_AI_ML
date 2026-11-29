@@ -119,6 +119,8 @@ resource "aws_security_group" "rds" {
 # ─── Redis ──────────────────────────────────────────────────────────────
 
 resource "aws_security_group" "redis" {
+  count = var.enable_redis ? 1 : 0
+
   name        = "${local.name_prefix}-redis-sg"
   description = "Redis ingress from ECS tasks only"
   vpc_id      = aws_vpc.main.id

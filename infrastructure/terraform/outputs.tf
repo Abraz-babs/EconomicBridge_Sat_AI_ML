@@ -77,8 +77,8 @@ output "rds_password_secret_arn" {
 # ─── Redis ─────────────────────────────────────────────────────────────
 
 output "redis_primary_endpoint" {
-  description = "Redis primary endpoint host."
-  value       = aws_elasticache_replication_group.main.primary_endpoint_address
+  description = "Redis primary endpoint host (null when var.enable_redis is false)."
+  value       = one(aws_elasticache_replication_group.main[*].primary_endpoint_address)
 }
 
 output "ecs_tasks_security_group_id" {
