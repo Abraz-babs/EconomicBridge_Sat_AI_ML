@@ -20,9 +20,9 @@ could forge a token with the publicly known default. For local work, put a
 JWT_SECRET_KEY in the root .env (the API reads the same file).
 
 Route wiring lives in main.py (router-level dependencies) plus per-route
-dependencies for the stricter cases. tests/test_auth_gate.py walks every route
-and fails if one outside PUBLIC_ROUTES lacks a check, so a new route is closed
-until someone deliberately opens it.
+dependencies for the stricter cases. tests/test_auth_gate.py calls every route
+anonymously and fails if one outside PUBLIC_ROUTES answers, so a new route is
+closed until someone deliberately opens it.
 """
 from __future__ import annotations
 
@@ -140,4 +140,4 @@ async def require_insurance_viewer(request: Request) -> Caller:
     raise _forbidden("Insurer accounts only.")
 
 
-AUTH_DEPENDENCIES = (require_user, require_super_admin, require_insurance_viewer)
+AUTH_DEPENDENCIES = (require_user, require_super_admin, require_insurance_viewer)  # conftest overrides these

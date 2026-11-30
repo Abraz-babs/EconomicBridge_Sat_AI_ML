@@ -6,11 +6,11 @@ the checks answer 401 / 403 / 503 the way the API service does.
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
-from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from jose import jwt
 
@@ -47,42 +47,49 @@ def _hdr(tok: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {tok}"}
 
 
-# ─── Structural: no route is open by accident ───────────────────────────────
+# ─── Every route: no route is open by accident ──────────────────────────────
+# Enumerated from the OpenAPI document and checked by REQUEST, not by reading
+# route objects: Starlette 1.x (what CI resolves) nests include_router routes
+# and keeps router-level dependencies off the nested APIRoute, so a structural
+# walk sees nothing there and passes vacuously.
 
 
-def _dependency_calls(dependant) -> set:
-    calls = set()
-    for sub in dependant.dependencies:
-        calls.add(sub.call)
-        calls |= _dependency_calls(sub)
-    return calls
+def _api_routes() -> list[tuple[str, str]]:
+    paths = app.openapi()["paths"]
+    return sorted((m.upper(), p) for p, ops in paths.items() if p.startswith("/api/v1/")
+                  for m in ops if m.upper() in {"GET", "POST", "PUT", "PATCH", "DELETE"})
 
 
-def _api_routes():
-    for r in app.routes:
-        if isinstance(r, APIRoute) and r.path.startswith("/api/v1/"):
-            for m in sorted(r.methods - {"HEAD", "OPTIONS"}):
-                yield m, r
+def _concrete(path: str) -> str:
+    return re.sub(r"\{[^}]+\}", "probe", path)
 
 
-def test_every_route_outside_the_public_list_requires_sign_in():
-    open_routes = [
-        (m, r.path) for m, r in _api_routes()
-        if (m, r.path) not in auth.PUBLIC_ROUTES
-        and not (_dependency_calls(r.dependant) & set(auth.AUTH_DEPENDENCIES))
-    ]
-    assert open_routes == [], f"routes reachable without sign-in: {open_routes}"
+def test_route_list_is_not_empty():
+    assert len(_api_routes()) >= 10, _api_routes()
 
 
 def test_public_list_names_only_real_routes():
-    real = {(m, r.path) for m, r in _api_routes()}
+    real = set(_api_routes())
     assert auth.PUBLIC_ROUTES <= real, auth.PUBLIC_ROUTES - real
 
 
-def test_operator_only_routes_use_the_operator_check():
-    for m, r in _api_routes():
-        if r.path.startswith(("/api/v1/scheduler", "/api/v1/ingest")) or r.path == "/api/v1/imagery/download":
-            assert auth.require_super_admin in _dependency_calls(r.dependant), (m, r.path)
+def test_every_route_outside_the_public_list_refuses_anonymous_callers(client):
+    open_routes = []
+    for method, path in _api_routes():
+        if (method, path) in auth.PUBLIC_ROUTES:
+            continue
+        r = client.request(method, _concrete(path))
+        if r.status_code != 401:
+            open_routes.append((method, path, r.status_code))
+    assert open_routes == [], f"routes answering without sign-in: {open_routes}"
+
+
+def test_operator_only_routes_refuse_partner_accounts(client):
+    partner = _hdr(_token("tenant_admin"))
+    for method, path in _api_routes():
+        if path.startswith(("/api/v1/scheduler", "/api/v1/ingest")) or path == "/api/v1/imagery/download":
+            r = client.request(method, _concrete(path), headers=partner)
+            assert r.status_code == 403, (method, path, r.status_code)
 
 
 # ─── HTTP behaviour ─────────────────────────────────────────────────────────
