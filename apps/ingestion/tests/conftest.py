@@ -27,3 +27,28 @@ def _force_mock_external_keys(monkeypatch):
         monkeypatch.setattr(settings, "itu_api_key", "", raising=False)
     except Exception:  # noqa: BLE001 — config import shouldn't break collection
         pass
+
+
+@pytest.fixture(autouse=True)
+def _act_as_operator(request):
+    """Route tests act as the signed-in operator, so the sign-in gates (auth.py)
+    don't turn every existing endpoint test into a 401. Tests marked
+    `real_auth` (tests/test_auth_gate.py) run against the real checks."""
+    if request.node.get_closest_marker("real_auth"):
+        yield
+        return
+    from uuid import UUID
+
+    import auth
+    from main import app
+
+    operator = auth.Caller(
+        user_id=UUID(int=1), role=auth.ROLE_SUPER_ADMIN, org_id=UUID(int=2),
+    )
+    overrides = {dep: (lambda: operator) for dep in auth.AUTH_DEPENDENCIES}
+    app.dependency_overrides.update(overrides)
+    try:
+        yield
+    finally:
+        for dep in overrides:
+            app.dependency_overrides.pop(dep, None)

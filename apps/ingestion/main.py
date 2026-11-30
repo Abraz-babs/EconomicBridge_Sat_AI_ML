@@ -28,7 +28,7 @@ INGESTION_ROOT = Path(__file__).resolve().parent
 if str(INGESTION_ROOT) not in sys.path:
     sys.path.insert(0, str(INGESTION_ROOT))
 
-from fastapi import FastAPI, Request  # noqa: E402
+from fastapi import Depends, FastAPI, Request  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from starlette.middleware.base import BaseHTTPMiddleware  # noqa: E402
 from starlette.responses import Response  # noqa: E402
@@ -38,6 +38,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException  # noqa
 
 from config import get_settings  # noqa: E402
 from errors import http_exception_handler, validation_exception_handler  # noqa: E402
+from auth import require_super_admin, require_user  # noqa: E402
 from routers import farm_check, health, imagery, jobs, passes, triggers  # noqa: E402
 from scheduler import setup_scheduler  # noqa: E402
 
@@ -133,9 +134,15 @@ app.add_middleware(
 if settings.url_prefix:
     app.add_middleware(UrlPrefixStripMiddleware, prefix=settings.url_prefix)
 
+# Sign-in gates (auth.py). Open: health, and the two read-only views the open
+# dashboard shows (passes, recent imagery). Operator only: triggers, the
+# scheduler, imagery archiving. Any signed-in account: Farm Check; claim
+# checks additionally need an insurer account (per-route, farm_check.py).
+# tests/test_auth_gate.py fails if a route outside auth.PUBLIC_ROUTES is open.
+_operator_only = [Depends(require_super_admin)]
 app.include_router(health.router, prefix="/api/v1")
-app.include_router(triggers.router, prefix="/api/v1")
+app.include_router(triggers.router, prefix="/api/v1", dependencies=_operator_only)
 app.include_router(passes.router, prefix="/api/v1")
-app.include_router(jobs.router, prefix="/api/v1")
+app.include_router(jobs.router, prefix="/api/v1", dependencies=_operator_only)
 app.include_router(imagery.router, prefix="/api/v1")
-app.include_router(farm_check.router, prefix="/api/v1")
+app.include_router(farm_check.router, prefix="/api/v1", dependencies=[Depends(require_user)])

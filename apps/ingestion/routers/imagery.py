@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from auth import require_super_admin
 from db import get_session, is_valid_tenant_id
 from services.imagery_recent import (
     SUPPORTED_COLLECTIONS,
@@ -184,6 +185,7 @@ def _to_download_response(r: ImageryDownloadResult) -> ImageryDownloadResponse:
     "/download",
     response_model=ImageryDownloadResponse,
     summary="Archive one Sentinel SAFE bundle to tenant-prefixed S3",
+    dependencies=[Depends(require_super_admin)],  # writes to S3: operator only
 )
 async def trigger_download(
     body: ImageryDownloadRequest,

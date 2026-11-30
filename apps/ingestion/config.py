@@ -33,6 +33,11 @@ class Settings(BaseSettings):
     # by UrlPrefixStripMiddleware. Empty (dev) = disabled.
     url_prefix: str = ""
 
+    # Verifies the API's sign-in tokens (auth.py). Injected from Secrets
+    # Manager as JWT_SECRET_KEY, the same key the API signs with. Empty =
+    # every protected route answers 503 (fail closed; see auth.py).
+    jwt_secret_key: str = ""
+
     # DB — same instance as apps/api. Each service has its own pool.
     database_url: str = (
         "postgresql+asyncpg://postgres:devpassword@localhost:5432/economicbridge"

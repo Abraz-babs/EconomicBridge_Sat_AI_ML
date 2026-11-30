@@ -12,9 +12,10 @@ from dataclasses import asdict
 from datetime import date, datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from auth import require_insurance_viewer
 from sources.claim_check import EARLIEST_LOSS, check_claim
 from sources.copernicus import CopernicusClient, CopernicusError
 from sources.farm_check import FarmCheckResult, check_farm
@@ -136,6 +137,9 @@ class ClaimCheckResponse(BaseModel):
     "/claim-check",
     response_model=ClaimCheckResponse,
     summary="Satellite evidence on one insured plot before and after a loss date",
+    # Insurance tool: the operator and insurer accounts only (each check
+    # spends Copernicus processing units).
+    dependencies=[Depends(require_insurance_viewer)],
 )
 async def claim_check(body: ClaimCheckRequest) -> ClaimCheckResponse:
     today = datetime.now(timezone.utc).date()

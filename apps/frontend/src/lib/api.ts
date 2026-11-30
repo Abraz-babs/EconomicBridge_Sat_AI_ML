@@ -44,11 +44,15 @@ export const NOTIFY_BASE_URL: string =
 /** Raw JSON fetcher for the ingestion service (no envelope unwrap). */
 export async function ingestionFetch<T>(
   path: string,
-  opts: { signal?: AbortSignal; method?: string; body?: unknown } = {},
+  opts: { signal?: AbortSignal; method?: string; body?: unknown; _retried?: boolean } = {},
 ): Promise<T> {
   const url = path.startsWith('http') ? path : `${INGESTION_BASE_URL}${path}`;
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+  // Ingestion checks the same sign-in as the API (apps/ingestion/auth.py):
+  // Farm Check, claim checks and the scheduler need it; passes and the scene
+  // catalogue stay open.
+  if (_accessToken) headers['Authorization'] = `Bearer ${_accessToken}`;
 
   let response: Response;
   try {
@@ -66,6 +70,12 @@ export async function ingestionFetch<T>(
     );
   }
 
+  // 401 with a token in play → refresh once and replay (as apiFetch does).
+  if (response.status === 401 && !opts._retried && _accessToken && _refreshHandler) {
+    const fresh = await _refreshHandler();
+    if (fresh) return ingestionFetch<T>(path, { ...opts, _retried: true });
+  }
+
   if (!response.ok) {
     let detail = `${response.status} ${response.statusText}`;
     try {
@@ -78,7 +88,10 @@ export async function ingestionFetch<T>(
     } catch {
       // non-JSON body — keep the status text we already have
     }
-    throw new ApiException(`Ingestion: ${detail}`, response.status, null);
+    // Sign-in answers ("Sign in to use this feature.") are written for the
+    // reader; don't prefix them with the service name.
+    const signIn = response.status === 401 || response.status === 403;
+    throw new ApiException(signIn ? detail : `Ingestion: ${detail}`, response.status, null);
   }
   return (await response.json()) as T;
 }
