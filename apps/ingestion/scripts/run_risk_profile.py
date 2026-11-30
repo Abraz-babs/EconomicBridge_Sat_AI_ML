@@ -4,10 +4,13 @@
     python -m scripts.run_risk_profile --tenant kebbi --through 2025
     python -m scripts.run_risk_profile --no-write --dump /tmp/rp.json   # measure, store nothing
 
-CHIRPS publishes a month's rainfall about three weeks after it ends, so a
-season is complete once its October is out; --through defaults to the latest
-season whose October monthly file exists. Reading 1998 onward of daily
-rainfall for all ten pilots moves about 9 GB; give the task 2 vCPU and 8 GB.
+CHIRPS publishes a month's rainfall about three weeks after it ends. The
+monthly reader takes March to NOVEMBER (SEASON_MONTHS), so a season is complete
+only once its November file is out, around the third week of December.
+--through defaults to the latest such season. (Until 2026-11-30 this checked
+October; the 2026 round then started on 30 Nov and died on the missing
+November file, having written nothing.) Reading 1998 onward of daily rainfall
+for all ten pilots moves about 9 GB; give the task 4 vCPU and 16 GB.
 """
 from __future__ import annotations
 
@@ -21,7 +24,7 @@ from datetime import date
 
 import httpx
 
-from tasks.risk_profile import CHIRPS_MONTHLY, run_risk_profile
+from tasks.risk_profile import CHIRPS_MONTHLY, SEASON_MONTHS, run_risk_profile
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 for noisy in ("httpx", "httpcore"):
@@ -34,11 +37,13 @@ PILOTS = ["kebbi", "zamfara", "niger", "kaduna", "benue", "plateau", "nasarawa",
 
 
 def last_complete_season() -> int:
+    """Latest year whose LAST monthly file the reader needs is published."""
+    last_month = max(SEASON_MONTHS)
     for y in range(date.today().year, date.today().year - 3, -1):
-        r = httpx.head(CHIRPS_MONTHLY.format(y=y, m=10), timeout=30, follow_redirects=True)
+        r = httpx.head(CHIRPS_MONTHLY.format(y=y, m=last_month), timeout=30, follow_redirects=True)
         if r.status_code == 200:
             return y
-    raise SystemExit("no CHIRPS October file found in the last three years")
+    raise SystemExit(f"no CHIRPS file for month {last_month} found in the last three years")
 
 
 def main() -> int:

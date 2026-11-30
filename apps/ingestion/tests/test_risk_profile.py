@@ -188,3 +188,27 @@ def test_long_dry_spell_counts_when_a_third_of_the_lga_is_dry():
     one = np.zeros((4, len(r)), dtype=bool)
     one[0, 92 + 40:92 + 52] = True                         # one cell in four (25%): below a third
     assert failed_rains({2001: r}, WINDOW, [5, 6, 7, 8, 9], cell_dry={2001: one})["long_dry_spells"] == []
+
+
+def test_season_is_complete_only_when_its_last_read_month_is_published(monkeypatch):
+    """2026-11-30: October 2026 was out but November was not; the runner chose
+    2026 and the monthly reader died on chirps-v3.0.2026.11.tif."""
+    import httpx
+
+    from scripts import run_risk_profile as runner
+    from tasks.risk_profile import SEASON_MONTHS
+
+    this_year = runner.date.today().year
+    published = {(this_year, 10), (this_year - 1, 11)}
+
+    class _R:
+        def __init__(self, code: int) -> None:
+            self.status_code = code
+
+    def fake_head(url, **_kw):
+        y, m = (int(x) for x in url.rsplit("chirps-v3.0.", 1)[1].split(".")[:2])
+        return _R(200 if (y, m) in published else 404)
+
+    monkeypatch.setattr(httpx, "head", fake_head)
+    assert max(SEASON_MONTHS) == 11
+    assert runner.last_complete_season() == this_year - 1
