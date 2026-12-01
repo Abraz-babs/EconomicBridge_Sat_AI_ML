@@ -89,7 +89,7 @@ function StateCard({ s, onGo }: { s: PortfolioState; onGo: (v: WsView, t?: strin
           <div className="ws-card-sub">ha of cropland in the 1-in-10-year flood zone</div>
         </>
       ) : <div className="ws-card-sub">No risk round for this state yet.</div>}
-      <div className="ws-card-big ws-card-big--sm">{fmtInt(s.storms)}{s.storms >= 100 ? '+' : ''}</div>
+      <div className="ws-card-big ws-card-big--sm">{fmtInt(s.storms)}</div>
       <div className="ws-card-sub">
         storms measured{s.storms_since ? ` since ${fmtDate(s.storms_since)}` : ''} · {s.storms_high} high
       </div>
