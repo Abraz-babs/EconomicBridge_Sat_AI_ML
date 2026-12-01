@@ -4481,7 +4481,8 @@ nav::-webkit-scrollbar {
 .wsm-legend-marks { display: flex; flex-direction: column; gap: 4px; font-size: 9px; letter-spacing: 0.5px;
   color: #c8d6d2; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.12); }
 .wsm-legend-marks i { flex-shrink: 0; display: inline-block; }
-.wsm-lg-storm { width: 9px; height: 9px; border-radius: 50%; background: #ffc457; box-shadow: 0 0 0 4px rgba(255, 196, 87, 0.22); }
+.wsm-lg-storm { width: 7px; height: 7px; border-radius: 50%; background: #ffc457; margin: 0 1px; }
+.wsm-lg-storm--high { box-shadow: 0 0 0 4px rgba(255, 140, 60, 0.45); }
 .wsm-lg-ring { width: 12px; height: 12px; border-radius: 50%; border: 1.6px solid #ff6b6b; }
 .wsm-lg-radar { width: 9px; height: 9px; border-radius: 50%; background: #ff453a; box-shadow: 0 0 0 4px rgba(255, 69, 58, 0.25); }
 .wsm-lg-line { width: 14px; height: 0; border-top: 2.5px solid; }

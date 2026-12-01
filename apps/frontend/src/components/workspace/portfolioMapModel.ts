@@ -5,7 +5,7 @@
  */
 import type { Basemap } from '@/components/map/basemaps';
 import type { BandName, MapLga, MapPoint, WorkspaceEntry } from '@/hooks/useWorkspace';
-import { fmtDate, fmtInt } from './workspaceModel';
+import { fmtInt } from './workspaceModel';
 
 export type BandKind = 'flood' | 'drought' | 'rains';
 export type RGB = [number, number, number];
@@ -14,6 +14,8 @@ export const BAND_KINDS: BandKind[] = ['flood', 'drought', 'rains'];
 export const KIND_LABEL: Record<BandKind, string> = {
   flood: 'Flood band', drought: 'Drought band', rains: 'Failed-rains band',
 };
+/** The band switch on the map's toolbar: short, so the toolbar stays on few rows. */
+export const KIND_CHIP: Record<BandKind, string> = { flood: 'Flood', drought: 'Drought', rains: 'Failed rains' };
 export const BAND_WORD: Record<BandName, string> = { high: 'High', moderate: 'Moderate', low: 'Low', none: 'No band' };
 const BAND_ORDER: Record<BandName, number> = { high: 0, moderate: 1, low: 2, none: 3 };
 
@@ -60,15 +62,15 @@ export const lgaKey = (tenant: string, lga: string) => `${tenant}|${lga}`;
 /** The title citedCases() gives a register row without one, so case keys match. */
 export const CITED_FALLBACK_TITLE = 'Recorded disaster';
 
-/** Storm dot radius in pixels: grows with the square root of the count, so a
- *  busy LGA stands out without swallowing its neighbours. */
+/** Storm dot radius in pixels: small, and growing with the square root of the
+ *  count, so storms read as a texture over the bands rather than hiding them. */
 export function stormRadius(n: number): number {
-  return n > 0 ? 3 + 2.1 * Math.sqrt(n) : 0;
+  return n > 0 ? 2.2 + 1.25 * Math.sqrt(n) : 0;
 }
 
 /** The ring around an LGA with cited disaster records: just outside its storm dot. */
 export function citedRadius(storms: number, records: number): number {
-  return Math.max(9, stormRadius(storms) + 5) + 2 * Math.min(Math.max(records - 1, 0), 4);
+  return Math.max(8, stormRadius(storms) + 4) + 2 * Math.min(Math.max(records - 1, 0), 4);
 }
 
 /** Cited register rows arrive one per affected LGA; group them by LGA, one per event. */
@@ -157,33 +159,23 @@ export function headline(l: MapLga, kind: BandKind): string {
   return l.rains_seasons ? `${l.failed_rains ?? 0} of ${l.rains_seasons} seasons with failed rains` : 'No onset record';
 }
 
-/** What the figures say about one LGA, in plain words (measurements, not forecasts of loss). */
-export function lgaSentence(l: MapLga, kind: BandKind, records: MapPoint[], stormsSince: string | null): string {
-  const out: string[] = [];
+/** What the band's figures say about one LGA, in plain words: measurements,
+ *  never a forecast of loss. The card's rows carry the storms and records. */
+export function lgaSentence(l: MapLga, kind: BandKind): string {
   if (kind === 'flood') {
-    if (l.basis === 'land') {
-      out.push(`ESA maps little farmland in ${l.lga} (${pct(l.cropland_pct)} of the LGA), so its flood band reads its land: ${pct(l.rp10_area_pct)} lies where the river model floods about once every 10 years.`);
-    } else {
-      out.push(`${pct(l.rp10_crop_pct)} of ${l.lga}'s farmland lies where the river model floods about once every 10 years.`);
-    }
-    if (l.water_label) out.push(`Satellites saw water over ${pct(l.water_area_pct)} of the LGA in ${l.water_label}.`);
-  } else if (kind === 'drought') {
-    out.push(l.seasons
+    const lead = l.basis === 'land'
+      ? `ESA maps little farmland in ${l.lga} (${pct(l.cropland_pct)} of the LGA), so its flood band reads its land: ${pct(l.rp10_area_pct)} lies where the river model floods about once every 10 years.`
+      : `${pct(l.rp10_crop_pct)} of ${l.lga}'s farmland (${fmtInt(l.cropland_ha)} ha mapped) lies where the river model floods about once every 10 years.`;
+    return l.water_label ? `${lead} Satellites saw water over ${pct(l.water_area_pct)} of the LGA in ${l.water_label}.` : lead;
+  }
+  if (kind === 'drought') {
+    return l.seasons
       ? `In ${l.drought_seasons ?? 0} of the last ${l.seasons} seasons, ${l.lga}'s rainfall fell below 80% of its normal (CHIRPS).`
-      : `No rainfall record has been measured for ${l.lga} yet.`);
-  } else {
-    out.push(l.rains_seasons
-      ? `${l.failed_rains ?? 0} of the last ${l.rains_seasons} seasons in ${l.lga} had a false start, a late onset or a long dry spell.`
-      : `No daily rainfall record has been measured for ${l.lga} yet.`);
+      : `No rainfall record has been measured for ${l.lga} yet.`;
   }
-  const since = stormsSince ? ` since ${fmtDate(stormsSince)}` : '';
-  out.push(l.storms
-    ? `${l.storms} storm${l.storms === 1 ? '' : 's'} measured here${since}${l.wettest_mm ? `, the wettest ${Math.round(l.wettest_mm)} mm` : ''}.`
-    : `No storms measured here${since}.`);
-  if (records.length) {
-    out.push(`${records.length} cited disaster record${records.length === 1 ? '' : 's'}, the latest ${records[0].title ?? 'a recorded disaster'} (${fmtDate(records[0].date)}).`);
-  }
-  return out.join(' ');
+  return l.rains_seasons
+    ? `${l.failed_rains ?? 0} of the last ${l.rains_seasons} seasons in ${l.lga} had a false start, a late onset or a long dry spell.`
+    : `No daily rainfall record has been measured for ${l.lga} yet.`;
 }
 
 /** "KEBBI" with a thin space between the letters: an atlas-style state name. */

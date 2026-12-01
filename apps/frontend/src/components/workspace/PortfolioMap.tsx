@@ -29,19 +29,19 @@ import {
   buildLayers, type CitedPt, type LabelPt, type LayerId, type MapHit, type RadarPt, type StormPt,
 } from './portfolioLayers';
 import {
-  BAND_KINDS, BAND_WORD, KIND_LABEL, MARK, OUTLOOK_WARN_PCT, bandColour, bandOf, citedByLga, hex,
+  BAND_KINDS, BAND_WORD, KIND_CHIP, KIND_LABEL, MARK, OUTLOOK_WARN_PCT, bandColour, bandOf, citedByLga, hex,
   lgaKey, openCaseLgas, rowFigure, type BandKind,
 } from './portfolioMapModel';
 import { STATE_LABEL, fmtDate, type WsView } from './workspaceModel';
 
 const LAYER_CHIPS: { id: LayerId; label: string; dot: string }[] = [
   { id: 'storms', label: 'Storms', dot: hex(MARK.storm) },
-  { id: 'cited', label: 'Disaster records', dot: hex(MARK.cited) },
-  { id: 'radar', label: 'Radar flags', dot: hex(MARK.radar) },
+  { id: 'cited', label: 'Disasters', dot: hex(MARK.cited) },
+  { id: 'radar', label: 'Radar', dot: hex(MARK.radar) },
   { id: 'cases', label: 'Open cases', dot: hex(MARK.openCase) },
-  { id: 'outlook', label: 'Heavy-rain chance', dot: hex(MARK.outlook) },
+  { id: 'outlook', label: 'Rain chance', dot: hex(MARK.outlook) },
 ];
-const MAP_HEIGHT = 'clamp(500px, 36vw, 720px)';
+const MAP_HEIGHT = 'clamp(540px, 40vw, 760px)';
 const PORTFOLIO_ID = 'ws-portfolio';
 
 type Box = [number, number, number, number];
@@ -148,6 +148,7 @@ export default function PortfolioMap({ states, entries, onGo }: {
     const pos = anchors.get(key);
     return l.storms > 0 && pos ? [{ key, tenant: l.tenant_id, pos, n: l.storms, high: l.storms_high }] : [];
   }), [lgas, anchors]);
+  const stormHighPts = useMemo(() => stormPts.filter((p) => p.high > 0), [stormPts]);
   const citedPts = useMemo<CitedPt[]>(() => [...records.entries()].flatMap(([key, list]) => {
     const pos = anchors.get(key);
     return pos ? [{ key, tenant: list[0].tenant_id, pos, n: list.length, storms: byKey.get(key)?.storms ?? 0 }] : [];
@@ -193,9 +194,9 @@ export default function PortfolioMap({ states, entries, onGo }: {
   }, []);
   const layers = useMemo(() => buildLayers({
     lgaShapes: shapes, states: stateShapes, veil, markShapes, selShapes, byKey,
-    storms: stormPts, cited: citedPts, radar: radarPts, labels, openCases, outlookWarn,
+    storms: stormPts, stormsHigh: stormHighPts, cited: citedPts, radar: radarPts, labels, openCases, outlookWarn,
     kind, basemap, on, focus, hoverState, sel, pulse, fontReady, reveal: Boolean(data), motion, onHit,
-  }), [shapes, stateShapes, veil, markShapes, selShapes, byKey, stormPts, citedPts, radarPts, labels,
+  }), [shapes, stateShapes, veil, markShapes, selShapes, byKey, stormPts, stormHighPts, citedPts, radarPts, labels,
     openCases, outlookWarn, kind, basemap, on, focus, hoverState, sel, pulse, fontReady, data, motion, onHit]);
 
   const tooltip = (o: unknown): string | null => {
@@ -238,7 +239,7 @@ export default function PortfolioMap({ states, entries, onGo }: {
             basemap={basemap}
             onBasemap={setBasemap}
             layers={[
-              ...BAND_KINDS.map((k) => ({ id: k, label: KIND_LABEL[k], dot: hex(bandColour(k, 'high', 'dark')), on: kind === k })),
+              ...BAND_KINDS.map((k) => ({ id: k, label: KIND_CHIP[k], dot: hex(bandColour(k, 'high', 'dark')), on: kind === k })),
               ...LAYER_CHIPS.map((c) => ({ ...c, on: on[c.id] })),
             ]}
             onToggle={(id) => {
@@ -250,6 +251,7 @@ export default function PortfolioMap({ states, entries, onGo }: {
         {view ? (
           <EBMap
             tenant={view}
+            projection="mercator"
             layers={layers}
             height={MAP_HEIGHT}
             mapStyle={BASEMAP_STYLE[basemap]}
@@ -265,7 +267,8 @@ export default function PortfolioMap({ states, entries, onGo }: {
                   {ramp.map(({ b, c }) => <span key={b}><i style={{ background: c }} />{BAND_WORD[b]}</span>)}
                 </div>
                 <div className="wsm-legend-marks">
-                  {on.storms && <span><i className="wsm-lg-storm" />Storms measured (size = count)</span>}
+                  {on.storms && <span><i className="wsm-lg-storm" />Storms{data?.storms_since ? ` since ${fmtDate(data.storms_since)}` : ''} (size = count)</span>}
+                  {on.storms && <span><i className="wsm-lg-storm wsm-lg-storm--high" />Halo: a storm rated high</span>}
                   {on.cited && <span><i className="wsm-lg-ring" />Cited disaster record</span>}
                   {on.radar && <span><i className="wsm-lg-radar" />Radar flood flag</span>}
                   {on.cases && <span><i className="wsm-lg-line wsm-lg-line--case" />Open case</span>}

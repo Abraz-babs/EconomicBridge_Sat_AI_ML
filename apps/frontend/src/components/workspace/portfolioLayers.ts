@@ -45,6 +45,8 @@ export interface LayerArgs {
   selShapes: LgaFeature[];
   byKey: Map<string, MapLga>;
   storms: StormPt[];
+  /** The storm points with at least one storm rated high (memoised by the caller). */
+  stormsHigh: StormPt[];
   cited: CitedPt[];
   radar: RadarPt[];
   labels: LabelPt[];
@@ -172,18 +174,20 @@ function pointLayers(a: LayerArgs): unknown[] {
   const grow = { duration: ms, enter: () => [0] };
   const out: unknown[] = [];
   if (a.on.storms && a.storms.length) {
-    const colour = (p: StormPt) => (p.high ? MARK.stormHigh : MARK.storm);
+    // A soft halo only where a storm was rated high; every other storm is a
+    // small crisp dot, so the bands underneath still read.
     out.push(new ScatterplotLayer<StormPt>({
-      id: 'wsm-storm-glow', data: a.storms, pickable: false, stroked: false,
-      getPosition: (p) => p.pos, getRadius: (p) => stormRadius(p.n) * 2.3, radiusUnits: 'pixels',
-      getFillColor: (p) => [...colour(p), dark ? 46 : 60],
+      id: 'wsm-storm-glow', data: a.stormsHigh, pickable: false, stroked: false,
+      getPosition: (p) => p.pos, getRadius: (p) => stormRadius(p.n) * 2.2, radiusUnits: 'pixels',
+      getFillColor: [...MARK.stormHigh, dark ? 70 : 85],
       transitions: { getRadius: grow },
+      updateTriggers: { getFillColor: [dark] },
     }));
     out.push(new ScatterplotLayer<StormPt>({
       id: 'wsm-storm', data: a.storms, pickable: true, stroked: true,
       getPosition: (p) => p.pos, getRadius: (p) => stormRadius(p.n), radiusUnits: 'pixels',
-      getFillColor: (p) => [...colour(p), 230],
-      getLineColor: dark ? [8, 20, 22, 220] : [255, 255, 255, 230], lineWidthUnits: 'pixels', getLineWidth: 1,
+      getFillColor: [...MARK.storm, 235],
+      getLineColor: dark ? [8, 20, 22, 210] : [120, 80, 20, 220], lineWidthUnits: 'pixels', getLineWidth: 0.8,
       transitions: { getRadius: grow },
       onClick: (info: { object?: StormPt }) => {
         if (info.object) a.onHit({ hit: 'lga', key: info.object.key, tenant: info.object.tenant });

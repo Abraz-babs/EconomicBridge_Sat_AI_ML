@@ -77,6 +77,11 @@ export interface EBMapProps {
    *  point as the map pans and zooms, and opens beside the point where it
    *  fits, otherwise above or below it. */
   card?: { lng: number; lat: number; node: ReactNode } | null;
+  /** Force a flat projection. Mapbox v3 draws these styles as a globe below
+   *  about zoom 6, and deck.gl's globe view draws no TextLayer, so a map with
+   *  names on it at a regional zoom (the workspace portfolio map) sets
+   *  'mercator'. Unset, the style decides, as on every module map. */
+  projection?: 'mercator';
 }
 
 /** Pinned-card width, and a first-frame height estimate before it is measured. */
@@ -109,7 +114,7 @@ export default function EBMap(props: EBMapProps) {
     ariaLabel = `Satellite intelligence map — ${tenant.name}`,
     overlay, legend, errorOverlay, getTooltip, onMapClick,
     mapStyle = MAPBOX_STYLE, focus, onResetView, card,
-    tenantView = 'bounds',
+    tenantView = 'bounds', projection,
   } = props;
   const byBounds = tenantView === 'bounds';
 
@@ -167,6 +172,7 @@ export default function EBMap(props: EBMapProps) {
           center: start.center,
           zoom: start.zoom,
           attributionControl: false,
+          ...(projection ? { projection: { name: projection } } : {}),
           // Let the browser release WebGL framebuffers under memory pressure.
           // The CSS compositing layer keeps scroll repainting isolated without
           // forcing every map to retain a full drawing buffer.
@@ -313,9 +319,15 @@ export default function EBMap(props: EBMapProps) {
   useEffect(() => {
     if (status !== 'ready' || styleRef.current === mapStyle) return;
     styleRef.current = mapStyle;
-    const map = mapRef.current as { setStyle?: (s: unknown) => void } | null;
+    const map = mapRef.current as {
+      setStyle?: (s: unknown) => void;
+      once?: (e: string, f: () => void) => void;
+      setProjection?: (p: { name: string }) => void;
+    } | null;
     map?.setStyle?.(mapStyle);
-  }, [mapStyle, status]);
+    // A new style brings its own projection; keep the one this map asked for.
+    if (projection) map?.once?.('style.load', () => map.setProjection?.({ name: projection }));
+  }, [mapStyle, status, projection]);
 
   // Keep a pinned card next to its point while the map moves.
   const [cardPos, setCardPos] = useState<{ left: number; top: number } | null>(null);

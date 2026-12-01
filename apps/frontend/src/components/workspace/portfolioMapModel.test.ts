@@ -44,11 +44,11 @@ describe('colours and sizes', () => {
 
   it('grows a storm dot with the square root of the count and rings it from outside', () => {
     expect(stormRadius(0)).toBe(0);
-    expect(stormRadius(4)).toBeCloseTo(7.2);
+    expect(stormRadius(4)).toBeCloseTo(4.7);
     expect(stormRadius(16) - stormRadius(4)).toBeLessThan(stormRadius(4));
     expect(citedRadius(16, 1)).toBeGreaterThan(stormRadius(16));
-    expect(citedRadius(0, 1)).toBe(9);
-    expect(citedRadius(0, 9)).toBe(17);                       // capped growth
+    expect(citedRadius(0, 1)).toBe(8);
+    expect(citedRadius(0, 9)).toBe(16);                       // capped growth
   });
 
   it('spaces a state name like an atlas', () => {
@@ -116,14 +116,13 @@ describe('the rail and the card', () => {
   });
 
   it('says what was measured, never what will happen', () => {
-    const s = lgaSentence(l, 'flood', [point({})], '2026-09-02T00:00:00Z');
-    expect(s).toContain("30% of Argungu's farmland lies where the river model floods about once every 10 years.");
-    expect(s).toContain('Satellites saw water over 8% of the LGA in Sep 2024.');
-    expect(s).toContain('6 storms measured here since 2 Sept 2026, the wettest 54 mm.');
-    expect(s).toContain('1 cited disaster record, the latest Kebbi floods');
-    expect(s).not.toMatch(/will|expect|predict/i);
-    expect(lgaSentence(lga({ storms: 0, wettest_mm: null }), 'rains', [], null))
-      .toContain('No storms measured here.');
+    const s = lgaSentence(l, 'flood');
+    expect(s).toBe("30% of Argungu's farmland (41,000 ha mapped) lies where the river model floods about once every 10 years."
+      + ' Satellites saw water over 8% of the LGA in Sep 2024.');
+    expect(lgaSentence(lga({ basis: 'land', cropland_pct: 3 }), 'flood')).toContain('so its flood band reads its land: 9% lies');
+    expect(lgaSentence(l, 'drought')).toBe("In 3 of the last 35 seasons, Argungu's rainfall fell below 80% of its normal (CHIRPS).");
+    expect(lgaSentence(lga({ rains_seasons: null }), 'rains')).toBe('No daily rainfall record has been measured for Argungu yet.');
+    for (const k of ['flood', 'drought', 'rains'] as const) expect(lgaSentence(l, k)).not.toMatch(/will|expect|predict/i);
   });
 
   it('sums a state from its LGAs, counting each cited event once', () => {
