@@ -156,3 +156,77 @@ export function caseStatus(trail: WorkspaceEntry[]): string | null {
 export function latestOutcome(trail: WorkspaceEntry[]): Outcome | null {
   return trail.find((e) => e.kind === 'review')?.outcome ?? null;
 }
+
+// ─── The portfolio map (GET /workspace/map) ─────────────────────────────
+
+export type BandName = 'high' | 'moderate' | 'low' | 'none';
+
+export interface MapLga {
+  tenant_id: string;
+  lga: string;
+  band_flood: BandName | null;
+  band_drought: BandName | null;
+  band_rains: BandName | null;
+  basis: 'farmland' | 'land' | null;
+  rp10_crop_ha: number | null;
+  rp10_crop_pct: number | null;
+  rp10_area_pct: number | null;
+  cropland_ha: number | null;
+  cropland_pct: number | null;
+  people: number | null;
+  centroid: [number, number] | null;
+  water_label: string | null;
+  water_area_pct: number | null;
+  drought_seasons: number | null;
+  seasons: number | null;
+  failed_rains: number | null;
+  rains_seasons: number | null;
+  storms: number;
+  storms_high: number;
+  last_storm_at: string | null;
+  wettest_mm: number | null;
+  wettest_at: string | null;
+  forecast_total_mm: number | null;
+  forecast_max_mm: number | null;
+  forecast_chance_25mm: number | null;
+  forecast_chance_day: string | null;
+}
+
+export interface MapPoint {
+  tenant_id: string;
+  lga: string | null;
+  kind: 'cited' | 'radar';
+  event_type: string;
+  severity: string;
+  date: string;
+  title: string | null;
+  lon: number | null;
+  lat: number | null;
+  source: string | null;
+  url: string | null;
+  deaths: number | null;
+  affected: number | null;
+  anomaly_db: number | null;
+  rain_30d_mm: number | null;
+}
+
+export interface PortfolioMap {
+  through_season: number | null;
+  storms_since: string | null;
+  forecast_run_at: string | null;
+  lgas: MapLga[];
+  cited: MapPoint[];
+  radar: MapPoint[];
+}
+
+export function usePortfolioMap(enabled = true): UseQueryResult<PortfolioMap, ApiException> {
+  return useQuery<PortfolioMap, ApiException>({
+    queryKey: ['workspace-map'],
+    enabled,
+    staleTime: 10 * 60 * 1000,
+    queryFn: async ({ signal }) => {
+      const envelope: SuccessEnvelope<PortfolioMap> = await apiFetch<PortfolioMap>('/workspace/map', { signal });
+      return envelope.data;
+    },
+  });
+}

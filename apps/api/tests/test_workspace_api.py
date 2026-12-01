@@ -29,7 +29,7 @@ def _user(role: str = "tenant_admin", tenants: list[str] | None = None) -> Curre
 
 
 def test_every_workspace_route_is_for_insurers_and_the_operator() -> None:
-    for fn in (router_mod.portfolio, router_mod.entries, router_mod.add_entry):
+    for fn in (router_mod.portfolio, router_mod.portfolio_map, router_mod.entries, router_mod.add_entry):
         assert "require_insurance_viewer" in inspect.getsource(fn)
 
 
@@ -38,7 +38,7 @@ def test_the_workspace_exports_nothing() -> None:
     a report, it never serves one."""
     assert "StreamingResponse" not in inspect.getsource(router_mod)
     paths = {r.path for r in router_mod.router.routes}
-    assert paths == {"/workspace/portfolio", "/workspace/entries"}
+    assert paths == {"/workspace/portfolio", "/workspace/map", "/workspace/entries"}
     assert not any("export" in p or p.endswith((".csv", ".pdf")) for p in paths)
 
 

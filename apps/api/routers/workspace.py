@@ -1,6 +1,7 @@
 """Insurer workspace — an insurer's own landing page, and its case log.
 
 GET  /api/v1/workspace/portfolio  every state in the caller's portfolio, in summary
+GET  /api/v1/workspace/map        every LGA in the portfolio, for the map Today opens on
 GET  /api/v1/workspace/entries    the organisation's case log, newest first
 POST /api/v1/workspace/entries    add a note, status, field review or report request
 
@@ -27,10 +28,14 @@ from schemas.workspace import (
     EntryIn,
     EntryListData,
     EntryOut,
+    MapLga,
+    MapPoint,
     PortfolioData,
+    PortfolioMapData,
     PortfolioState,
 )
 from services import workspace as ws
+from services import workspace_map as wsmap
 
 router = APIRouter(prefix="/workspace", tags=["workspace"])
 
@@ -94,6 +99,33 @@ async def portfolio(
         open_requests=_open_requests(entries),
         forecast_warn_chance_pct=ws.WARN_CHANCE_25MM,
     )
+    return SuccessResponse(data=data, meta=_meta(request))
+
+
+@router.get("/map", response_model=SuccessResponse[PortfolioMapData],
+            summary="Every LGA in the caller's portfolio: bands, storms, outlook and points")
+async def portfolio_map(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    user: Annotated[CurrentUser, Depends(require_insurance_viewer)],
+) -> SuccessResponse[PortfolioMapData]:
+    lgas: list[MapLga] = []
+    cited: list[MapPoint] = []
+    radar: list[MapPoint] = []
+    through: list[int] = []
+    since: list[datetime] = []
+    runs: list[datetime] = []
+    for t in ws.portfolio_for(user.permitted_tenants, super_admin=user.is_super_admin):
+        m = await wsmap.state_map(session, t)
+        lgas += [MapLga(**r) for r in m["lgas"]]
+        cited += [MapPoint(**r) for r in m["cited"]]
+        radar += [MapPoint(**r) for r in m["radar"]]
+        through += [m["through_season"]] if m["through_season"] else []
+        since += [m["storms_since"]] if m["storms_since"] else []
+        runs += [m["forecast_run_at"]] if m["forecast_run_at"] else []
+    data = PortfolioMapData(
+        through_season=max(through, default=None), storms_since=min(since, default=None),
+        forecast_run_at=max(runs, default=None), lgas=lgas, cited=cited, radar=radar)
     return SuccessResponse(data=data, meta=_meta(request))
 
 

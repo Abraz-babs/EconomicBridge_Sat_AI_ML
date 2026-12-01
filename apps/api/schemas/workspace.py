@@ -1,7 +1,7 @@
 """Pydantic models for the insurer workspace (routers/workspace.py)."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -101,3 +101,67 @@ class EntryCreated(BaseModel):
 
     id: UUID
     created_at: datetime
+
+
+class MapLga(BaseModel):
+    """One LGA on the portfolio map: its bands, exposure, storms and outlook."""
+
+    tenant_id: str
+    lga: str
+    band_flood: str | None = None
+    band_drought: str | None = None
+    band_rains: str | None = None
+    basis: str | None = None
+    rp10_crop_ha: float | None = None
+    rp10_crop_pct: float | None = None
+    rp10_area_pct: float | None = None
+    cropland_ha: float | None = None
+    cropland_pct: float | None = None
+    people: int | None = None
+    centroid: list[float] | None = None
+    water_label: str | None = None
+    water_area_pct: float | None = None
+    drought_seasons: int | None = None
+    seasons: int | None = None
+    failed_rains: int | None = None
+    rains_seasons: int | None = None
+    storms: int = 0
+    storms_high: int = 0
+    last_storm_at: datetime | None = None
+    wettest_mm: float | None = None
+    wettest_at: datetime | None = None
+    forecast_total_mm: float | None = None
+    forecast_max_mm: float | None = None
+    forecast_chance_25mm: float | None = None
+    forecast_chance_day: date | None = None
+
+
+class MapPoint(BaseModel):
+    """A cited disaster record or a radar flag on the portfolio map."""
+
+    tenant_id: str
+    lga: str | None = None
+    kind: Literal["cited", "radar"]
+    event_type: str
+    severity: str
+    date: str
+    title: str | None = None
+    lon: float | None = None
+    lat: float | None = None
+    source: str | None = None
+    url: str | None = None
+    deaths: int | None = None
+    affected: int | None = None
+    anomaly_db: float | None = None
+    rain_30d_mm: float | None = None
+
+
+class PortfolioMapData(BaseModel):
+    """Every LGA in the caller's portfolio, and the points to plot on it."""
+
+    through_season: int | None = None
+    storms_since: datetime | None = None
+    forecast_run_at: datetime | None = None
+    lgas: list[MapLga]
+    cited: list[MapPoint]
+    radar: list[MapPoint]

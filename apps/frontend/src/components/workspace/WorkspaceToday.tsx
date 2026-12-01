@@ -1,6 +1,7 @@
 'use client';
 
 import type { Portfolio, PortfolioState, WorkspaceEntry } from '@/hooks/useWorkspace';
+import PortfolioMap from './PortfolioMap';
 import { STATE_LABEL, fmtDate, fmtInt, openRequestCount, todaySentence, type WsView } from './workspaceModel';
 
 interface QueueItem {
@@ -121,6 +122,7 @@ export default function WorkspaceToday({ portfolio, entries, onGo }: {
   ];
   return (
     <div className="ws-today">
+      <PortfolioMap states={s} entries={entries} onGo={onGo} />
       <div className="ws-lede">
         <h2>Today across your portfolio</h2>
         <p>{todaySentence(s, portfolio.forecast_warn_chance_pct)}</p>
