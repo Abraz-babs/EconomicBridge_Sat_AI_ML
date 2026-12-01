@@ -63,6 +63,7 @@ from routers import (
     shockguard_forecast,
     skills,
     tenants,
+    workspace,
 )
 
 settings = get_settings()
@@ -167,6 +168,7 @@ app.include_router(overview.router, prefix="/api/v1")
 app.include_router(overview_live.router, prefix="/api/v1")
 app.include_router(reports.router, prefix="/api/v1")
 app.include_router(claims.router, prefix="/api/v1")
+app.include_router(workspace.router, prefix="/api/v1")
 app.include_router(admin_tenants.router, prefix="/api/v1")
 app.include_router(admin_activity.router, prefix="/api/v1")
 app.include_router(agency_alerts.router, prefix="/api/v1")

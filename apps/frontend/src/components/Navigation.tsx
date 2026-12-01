@@ -11,6 +11,7 @@ const MODULE_TAB_IDS = new Set<string>([
 ]);
 
 export type TabId =
+  | 'workspace'
   | 'overview'
   | 'economic-visibility'
   | 'aid-coordination'
@@ -34,6 +35,8 @@ interface NavigationProps {
 }
 
 const tabs: { id: TabId; label: string; navId: string }[] = [
+  // An insurer's own landing page (first: NAIC). Insurers and the operator only.
+  { id: 'workspace', label: 'Workspace', navId: 'navWorkspace' },
   { id: 'overview', label: 'Overview', navId: 'navOverview' },
   { id: 'economic-visibility', label: 'Poverty Mapping (Economic Visibility)', navId: 'navEconVis' },
   { id: 'aid-coordination', label: 'Aid Coordination Bridge', navId: 'navAidCoord' },
@@ -50,7 +53,7 @@ export default function Navigation({
   activeTab, onTabChange, lockModules = false, onLockedModule,
 }: NavigationProps) {
   const { roleConfig } = useRole();
-  const { isSuperAdmin, user } = useAuth();
+  const { isSuperAdmin, isInsurer, user } = useAuth();
   // The subscription that locks follow is the USER'S OWN organisation's —
   // fetched via /auth/my-modules (JWT-keyed). NOT the viewed tenant (locks
   // must not change with the selector), and NOT via the X-Tenant-Id path
@@ -81,6 +84,7 @@ export default function Navigation({
   // else role-allowed. Module tabs always show regardless of entitlement.
   const shownTabs = tabs.filter((t) =>
     t.id === 'admin' ? isSuperAdmin
+      : t.id === 'workspace' ? isSuperAdmin || isInsurer
       : t.id === 'reports' ? Boolean(user)
       : !isLocked(t.navId),
   );

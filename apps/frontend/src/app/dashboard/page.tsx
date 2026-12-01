@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { RoleProvider } from '@/context/RoleContext';
 import { useAuth } from '@/context/AuthContext';
 import { useTenant, PILOT_TENANT_IDS } from '@/context/TenantContext';
@@ -34,15 +34,17 @@ import SkillsBridgePanel from '@/components/skills/SkillsBridgePanel';
 import AdminPanel from '@/components/admin/AdminPanel';
 import ReportsPanel from '@/components/reports/ReportsPanel';
 import RegisterPrompt from '@/components/auth/RegisterPrompt';
+import InsurerWorkspace from '@/components/workspace/InsurerWorkspace';
 
 const TAB_IDS: TabId[] = [
-  'overview', 'economic-visibility', 'aid-coordination', 'farmland',
+  'workspace', 'overview', 'economic-visibility', 'aid-coordination', 'farmland',
   'cropguard', 'shockguard', 'mobility-compass', 'skillsbridge', 'reports', 'admin',
 ];
 const TAB_STORAGE_KEY = 'eb.activeTab';
 
 // Human labels for the "registration required" prompt.
 const TAB_LABELS: Record<TabId, string> = {
+  'workspace': 'Workspace',
   'overview': 'Overview',
   'economic-visibility': 'Poverty Mapping',
   'aid-coordination': 'Aid Coordination Bridge',
@@ -86,7 +88,7 @@ function DashboardContent() {
   // Start on 'overview' (the SSR default) so hydration matches; the persisted /
   // deep-linked tab is restored after mount in the effect below.
   const [activeTab, setActiveTab] = useState<TabId>('overview');
-  const { user, loading, isSuperAdmin } = useAuth();
+  const { user, loading, isSuperAdmin, isInsurer } = useAuth();
   const { activeTenant, activeTenantId } = useTenant();
   // Entitlements follow the USER'S OWN subscription via /auth/my-modules
   // (JWT-keyed; same query the nav uses — React Query dedupes). Not the
@@ -145,6 +147,22 @@ function DashboardContent() {
       window.history.replaceState({ tab: 'overview' }, '', `${window.location.pathname}?tab=overview`);
     }
   }, [loading, user, activeTab]);
+
+  // An insurer's first sign-in lands on their own workspace — but only when
+  // nothing else was asked for (no ?tab= link, no tab they last used), so a
+  // deep link or their own habit always wins. Everyone else is unaffected.
+  const landed = useRef(false);
+  useEffect(() => {
+    if (landed.current || loading || !user) return;
+    landed.current = true;
+    if (!isInsurer || typeof window === 'undefined') return;
+    const asked = new URLSearchParams(window.location.search).get('tab');
+    const stored = window.localStorage.getItem(TAB_STORAGE_KEY);
+    if ((asked && asked !== 'overview') || stored) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setActiveTab('workspace');
+    window.history.replaceState({ tab: 'workspace' }, '', `${window.location.pathname}?tab=workspace`);
+  }, [loading, user, isInsurer]);
 
   // On mount (client only): restore the deep-linked / persisted tab — done here
   // rather than in useState so SSR + first client render both start on
@@ -212,6 +230,15 @@ function DashboardContent() {
         {showEmptyRegion && (
           <div className="tab-content" key="empty-region">
             <EmptyRegion tenant={activeTenant} />
+          </div>
+        )}
+
+        {/* INSURER WORKSPACE — insurer accounts and the operator only */}
+        {activeTab === 'workspace' && user && (isInsurer || isSuperAdmin) && (
+          <div className="tab-content" key="workspace">
+            <ErrorBoundary fallbackModule="Workspace">
+              <InsurerWorkspace />
+            </ErrorBoundary>
           </div>
         )}
 
