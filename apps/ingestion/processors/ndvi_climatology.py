@@ -167,21 +167,25 @@ def build_climatology(
     rows: list[tuple[str, str, int, int, float]],
     *,
     exclude_year: int | None = None,
+    min_valid: float | None = MIN_VALID_NDVI,
 ) -> Climatology:
     """Aggregate history rows into per-(tenant, lga, month) normals.
 
     Args:
-        rows: (tenant_id, lga, year, month, ndvi_mean), one per observation.
+        rows: (tenant_id, lga, year, month, value), one per observation.
         exclude_year: drop this year before aggregating. Used by the validation
             walk so a year is never judged against a normal computed from
             itself.
+        min_valid: readings below this are not measurements of the signal and
+            are left out. The default is NDVI's floor; radar backscatter in dB
+            is negative by nature, so the SAR caller passes None.
     """
     buckets: dict[tuple[str, str, int], list[float]] = collections.defaultdict(list)
     for tenant, lga, year, month, value in rows:
         if exclude_year is not None and year == exclude_year:
             continue
-        if value < MIN_VALID_NDVI:      # cloud / water / bare soil, not vegetation
-            continue
+        if min_valid is not None and value < min_valid:
+            continue                    # NDVI: cloud / water / bare soil
         buckets[(tenant, lga, month)].append(value)
 
     cells: dict[tuple[str, str, int], ClimatologyCell] = {}
@@ -261,17 +265,28 @@ def seasonal_drought(
     )
 
 
+HISTORY_SIGNALS = frozenset({"ndvi", "sar_vv_db"})
+
+
 async def load_climatology_rows(
-    session: AsyncSession, *, tenant_id: str | None = None,
+    session: AsyncSession, *, tenant_id: str | None = None, signal: str = "ndvi",
 ) -> list[tuple[str, str, int, int, float]]:
-    """Read banked monthly NDVI out of public.lga_signal_history."""
+    """Read one banked monthly signal out of public.lga_signal_history.
+
+    Args:
+        session: any session; the table is named with its schema.
+        tenant_id: limit to one tenant.
+        signal: 'ndvi' (Sentinel-2) or 'sar_vv_db' (Sentinel-1 VV, dB).
+    """
+    if signal not in HISTORY_SIGNALS:
+        raise ValueError(f"unknown history signal {signal!r}")
     sql = (
         "SELECT tenant_id, lga, EXTRACT(YEAR FROM period_start)::int AS y, "
         "       EXTRACT(MONTH FROM period_start)::int AS m, mean "
         "  FROM public.lga_signal_history "
-        " WHERE signal = 'ndvi' AND mean IS NOT NULL"
+        " WHERE signal = :signal AND mean IS NOT NULL"
     )
-    params: dict[str, object] = {}
+    params: dict[str, object] = {"signal": signal}
     if tenant_id:
         sql += " AND tenant_id = :t"
         params["t"] = tenant_id

@@ -4,9 +4,12 @@ Turns the live Sentinel observations into shock_events on a schedule, so the
 ShockGuard feed refreshes itself as new satellite passes arrive (previously
 events were created only on-demand and went stale).
 
-  * Flood   = a sharp DROP in Sentinel-1 SAR backscatter — open water reflects
-    radar away from the sensor, so a flooded ROI returns much less signal.
-  * Drought = a sharp DROP in Sentinel-2 NDVI below the recent baseline.
+  * Flood   = Sentinel-1 SAR backscatter well below this LGA's normal for the
+    calendar month (open water reflects radar away from the sensor), AND at
+    least 25 mm of measured rain in the 30 days before. Judged per LGA only.
+    See processors/sar_climatology.py: the rolling-window version read the
+    end-of-rains dry-down as flooding (98 false flags, Nov 2026).
+  * Drought = Sentinel-2 NDVI well below this LGA's normal for the month.
 
 ROI-level, model-derived risk indicators (requires_human_review=True), honestly
 tagged source='shockguard_scan_v1'. Runs for every pilot tenant, daily; each run
@@ -17,7 +20,7 @@ from __future__ import annotations
 import json
 import logging
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from statistics import mean, pstdev
 from uuid import uuid4
@@ -32,6 +35,11 @@ from processors.ndvi_climatology import (
     load_climatology_rows,
     seasonal_drought,
 )
+from processors.sar_climatology import (
+    RecentRain,
+    load_recent_rain,
+    seasonal_flood,
+)
 from sources.copernicus import CopernicusClient, CopernicusError
 from sources.sentinel_statistical import SentinelStatisticalClient
 from tasks.encroachment_detector import (
@@ -44,7 +52,8 @@ log = logging.getLogger(__name__)
 
 SOURCE = "shockguard_scan_v1"
 DETECTOR = "shockguard_satellite_anomaly"
-DETECTOR_VERSION = "v1"
+# v2 (2026-12-01): flood judged against its own month + recent rain.
+DETECTOR_VERSION = "v2"
 
 RECENT_N = 3
 MIN_POINTS = 6
@@ -97,6 +106,9 @@ class ShockSignal:
     confidence: float
     severity: str
     band: str
+    # What the reading was judged against, stored with the event so an analyst
+    # can see why it was raised (normal for the month, rain that fell, ...).
+    extra: dict[str, float] = field(default_factory=dict)
 
 
 def _severity(c: float) -> str:
@@ -143,6 +155,44 @@ def drought_from_climatology(
     return ShockSignal("drought", sig.z, sig.confidence, sig.severity, sig.band)
 
 
+def flood_from_climatology(
+    sar: list[float], climatology: Climatology | None, rain: RecentRain | None, *,
+    tenant: str, lga: str, month: int,
+) -> ShockSignal | None:
+    """Flood for one LGA: low for this month AND water arrived.
+
+    Replaces `compute_shock(sar, "flood", ...)` in the scan. That compared the
+    latest passes with the weeks before them, and in November and December it
+    flagged a third or more of all LGAs because the land was drying out, not
+    flooding. See processors/sar_climatology.py for the measurement.
+
+    Args:
+        sar: VV backscatter series (dB), oldest to newest.
+        climatology: SAR normals, or None if the history could not be read.
+        rain: rain measured over the LGA in the last 30 days, or None.
+        tenant: tenant id.
+        lga: LGA name.
+        month: calendar month of the scan.
+
+    Returns:
+        A flood signal, or None. None covers "no baseline" and "no rain
+        record" as well as "normal": no claim is made without both.
+    """
+    if climatology is None or len(sar) < RECENT_N:
+        return None
+    recent = mean(sar[-RECENT_N:])
+    sig = seasonal_flood(recent, climatology, rain, tenant=tenant, lga=lga, month=month)
+    if sig is None:
+        return None
+    return ShockSignal("flood", sig.z, sig.confidence, sig.severity, sig.band, extra={
+        "recent_db": round(recent, 3),
+        "normal_db": sig.normal_db,
+        "anomaly_db": sig.anomaly_db,
+        "normal_years": sig.normal_years,
+        "rain_30d_mm": sig.rain_30d_mm,
+    })
+
+
 def compute_shock(vals: list[float], event_type: str, scale: float) -> ShockSignal | None:
     """Flag a flood/drought from a DROP in the series. Returns None if quiet.
 
@@ -181,9 +231,12 @@ def compute_shock(vals: list[float], event_type: str, scale: float) -> ShockSign
 
 
 async def _climatology_for(
-    session: AsyncSession, tenant: str,
+    session: AsyncSession, tenant: str, *, signal: str = "ndvi",
 ) -> Climatology | None:
-    """Load this tenant's NDVI normals. Returns None if there is no history.
+    """Load this tenant's monthly normals. Returns None if there is no history.
+
+    `signal` is 'ndvi' for drought or 'sar_vv_db' for flood. Radar dB values
+    are negative by nature, so the NDVI validity floor is not applied to them.
 
     A missing or thin climatology must NOT fall back to the rolling-window
     comparison — that is the seasonal-blindness bug. No baseline, no drought
@@ -193,19 +246,21 @@ async def _climatology_for(
     matters: callers here run under a tenant search_path.
     """
     try:
-        rows = await load_climatology_rows(session, tenant_id=tenant)
+        rows = await load_climatology_rows(session, tenant_id=tenant, signal=signal)
     except Exception as exc:  # noqa: BLE001 — never let this break the scan
-        log.warning("shockguard: climatology load failed tenant=%s: %r", tenant, exc)
+        log.warning("shockguard: %s climatology load failed tenant=%s: %r",
+                    signal, tenant, exc)
         return None
     if not rows:
-        log.info(
-            "shockguard: no NDVI history for tenant=%s — drought not evaluated",
-            tenant,
-        )
+        log.info("shockguard: no %s history for tenant=%s — not evaluated",
+                 signal, tenant)
         return None
-    clim = build_climatology(rows)
+    if signal == "sar_vv_db":
+        clim = build_climatology(rows, min_valid=None)
+    else:
+        clim = build_climatology(rows)
     log.info(
-        "shockguard: climatology tenant=%s cells=%d", tenant, len(clim),
+        "shockguard: %s climatology tenant=%s cells=%d", signal, tenant, len(clim),
     )
     return clim
 
@@ -230,10 +285,16 @@ async def _insert_event(
         lga_name, lon, lat = representative_lga(tenant)
     verb = "flooding" if sig.event_type == "flood" else "vegetation drought"
     where = f" near {lga_name}" if lga_name else ""
-    zone = (f"{verb.capitalize()} signature ({scope_label}){where}: "
-            f"{'SAR' if sig.event_type == 'flood' else 'NDVI'} drop {sig.z:.1f}σ")
+    if sig.event_type == "flood" and "anomaly_db" in sig.extra:
+        detail = (f"radar {abs(sig.extra['anomaly_db']):.1f} dB below its normal "
+                  f"for the month, {sig.extra['rain_30d_mm']:.0f} mm rain in 30 days")
+    else:
+        detail = (f"{'SAR' if sig.event_type == 'flood' else 'NDVI'} "
+                  f"drop {sig.z:.1f}σ")
+    zone = f"{verb.capitalize()} signature ({scope_label}){where}: {detail}"
     metrics = {"z": sig.z, "confidence": sig.confidence,
-               "signal": "Sentinel-1 SAR" if sig.event_type == "flood" else "Sentinel-2 NDVI"}
+               "signal": "Sentinel-1 SAR" if sig.event_type == "flood" else "Sentinel-2 NDVI",
+               **sig.extra}
     await session.execute(text("""
         INSERT INTO shock_events (
             tenant_id, event_type, detector_name, detector_version,
@@ -297,8 +358,12 @@ async def detect_for_tenant(session: AsyncSession, tenant: str) -> int:
     # Idempotent: clear the previous scan's events before writing fresh ones.
     await session.execute(
         text("DELETE FROM shock_events WHERE source = :s"), {"s": SOURCE})
-    flood = compute_shock(sar, "flood", SAR_SCALE)
-    # ROI fallback path: the climatology is keyed per LGA, so use the tenant's
+    # Flood is NOT judged on this path. Its normals are per LGA (a ~3 km box)
+    # and this series is the whole-state ROI: the two sit at different dB
+    # levels, so comparing them would invent or hide floods. The rolling
+    # comparison is not an option either (it read the dry-down as flooding).
+    del sar
+    # Drought: the climatology is keyed per LGA, so use the tenant's
     # representative LGA — the same one this fallback already attributes to.
     climatology = await _climatology_for(session, tenant)
     rep_lga, _lon, _lat = representative_lga(tenant)   # (name | None, lon, lat)
@@ -306,7 +371,7 @@ async def detect_for_tenant(session: AsyncSession, tenant: str) -> int:
         ndvi, climatology, tenant=tenant, lga=rep_lga or "",
         month=datetime.now(timezone.utc).month,
     )
-    written = [s for s in (flood, drought) if s is not None]
+    written = [s for s in (drought,) if s is not None]
     for sig in written:
         await _insert_event(session, tenant=tenant, sig=sig)
     return len(written)
@@ -336,7 +401,9 @@ async def detect_per_lga_for_tenant(
     # Built once per tenant, not per LGA: it reads the whole banked history and
     # the per-LGA loop below would otherwise repeat that read for every LGA.
     climatology = await _climatology_for(session, tenant)
-    scan_month = datetime.now(timezone.utc).month
+    sar_climatology = await _climatology_for(session, tenant, signal="sar_vv_db")
+    today = datetime.now(timezone.utc).date()
+    scan_month = today.month
 
     events = 0
     evaluated = 0
@@ -355,7 +422,10 @@ async def detect_per_lga_for_tenant(
         if not sar and not ndvi:
             continue
         evaluated += 1
-        flood = compute_shock(sar, "flood", SAR_SCALE)
+        rain = await load_recent_rain(session, lga=g["lga"], end_day=today)
+        flood = flood_from_climatology(
+            sar, sar_climatology, rain, tenant=tenant, lga=g["lga"], month=scan_month,
+        )
         drought = drought_from_climatology(
             ndvi, climatology, tenant=tenant, lga=g["lga"], month=scan_month,
         )
